@@ -1,0 +1,22 @@
+# Simplified version for debugging - no healthchecks on zookeeper
+networks:
+  auction-net:
+    driver: bridge
+
+volumes:
+  zookeeper-data:
+  kafka-data:
+
+services:
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.6.0
+    container_name: zookeeper
+    networks: [auction-net]
+    ports:
+      - "2181:2181"
+    volumes:
+      - zookeeper-data:/var/lib/zookeeper/data
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+      ZOOKEEPER_SERVER_ID: 1

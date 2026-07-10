@@ -1,0 +1,275 @@
+# Docker Compose - No Kafka (For Testing)
+# This version excludes Zookeeper & Kafka for testing without event-driven features
+
+networks:
+  auction-net:
+    driver: bridge
+
+volumes:
+  pg-auth-data:
+  pg-tournament-data:
+  pg-team-data:
+  pg-player-data:
+  pg-auction-data:
+
+x-common-env: &common-env
+  EUREKA_HOST: eureka-server
+  EUREKA_PORT: 8761
+  EUREKA_USER: admin
+  EUREKA_PASSWORD: admin
+  JWT_SECRET: YourSuperSecretKeyHereMustBeAtLeast256BitsLongForHmacSha256!!
+  JWT_EXPIRATION: 86400000
+  ZIPKIN_BASE_URL: http://zipkin:9411
+  MANAGEMENT_TRACING_SAMPLING_PROBABILITY: 1.0
+  # Kafka will be unavailable - services will log errors but continue
+  KAFKA_BOOTSTRAP_SERVERS: localhost:9092
+
+services:
+
+  # ── Zipkin (Distributed Tracing) ───────────────────────────────────────────
+  zipkin:
+    image: openzipkin/zipkin:3.5
+    container_name: zipkin
+    networks: [auction-net]
+    ports:
+      - "9411:9411"
+    environment:
+      STORAGE_TYPE: mem
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:9411/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── PostgreSQL databases ────────────────────────────────────────────────────
+  postgres-auth:
+    image: postgres:16-alpine
+    container_name: postgres-auth
+    networks: [auction-net]
+    ports:
+      - "5433:5432"
+    volumes:
+      - pg-auth-data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_DB: auth_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d auth_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres-tournament:
+    image: postgres:16-alpine
+    container_name: postgres-tournament
+    networks: [auction-net]
+    ports:
+      - "5434:5432"
+    volumes:
+      - pg-tournament-data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_DB: tournament_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d tournament_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres-team:
+    image: postgres:16-alpine
+    container_name: postgres-team
+    networks: [auction-net]
+    ports:
+      - "5435:5432"
+    volumes:
+      - pg-team-data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_DB: team_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d team_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres-player:
+    image: postgres:16-alpine
+    container_name: postgres-player
+    networks: [auction-net]
+    ports:
+      - "5436:5432"
+    volumes:
+      - pg-player-data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_DB: player_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d player_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres-auction:
+    image: postgres:16-alpine
+    container_name: postgres-auction
+    networks: [auction-net]
+    ports:
+      - "5437:5432"
+    volumes:
+      - pg-auction-data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_DB: auction_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d auction_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Eureka Service Registry ─────────────────────────────────────────────────
+  eureka-server:
+    build:
+      context: ./eureka-server
+      dockerfile: Dockerfile
+    image: auction/eureka-server:1.0.0
+    container_name: eureka-server
+    networks: [auction-net]
+    ports:
+      - "8761:8761"
+    environment:
+      <<: *common-env
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8761/actuator/health"]
+      interval: 20s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+  # ── API Gateway ─────────────────────────────────────────────────────────────
+  api-gateway:
+    build:
+      context: ./api-gateway
+      dockerfile: Dockerfile
+    image: auction/api-gateway:1.0.0
+    container_name: api-gateway
+    networks: [auction-net]
+    ports:
+      - "8080:8080"
+    depends_on:
+      eureka-server:
+        condition: service_healthy
+    environment:
+      <<: *common-env
+
+  # ── Auth Service ────────────────────────────────────────────────────────────
+  auth-service:
+    build:
+      context: ./auth-service
+      dockerfile: Dockerfile
+    image: auction/auth-service:1.0.0
+    container_name: auth-service
+    networks: [auction-net]
+    ports:
+      - "8081:8081"
+    depends_on:
+      postgres-auth:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+    environment:
+      <<: *common-env
+      DB_URL: jdbc:postgresql://postgres-auth:5432/auth_db
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      RESEND_FROM: ${RESEND_FROM:-noreply@bidplayers.in}
+
+  # ── Tournament Service ──────────────────────────────────────────────────────
+  tournament-service:
+    build:
+      context: ./tournament-service
+      dockerfile: Dockerfile
+    image: auction/tournament-service:1.0.0
+    container_name: tournament-service
+    networks: [auction-net]
+    ports:
+      - "8082:8082"
+    depends_on:
+      postgres-tournament:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+    environment:
+      <<: *common-env
+      DB_URL: jdbc:postgresql://postgres-tournament:5432/tournament_db
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+
+  # ── Team Service ────────────────────────────────────────────────────────────
+  team-service:
+    build:
+      context: ./team-service
+      dockerfile: Dockerfile
+    image: auction/team-service:1.0.0
+    container_name: team-service
+    networks: [auction-net]
+    ports:
+      - "8083:8083"
+    depends_on:
+      postgres-team:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+    environment:
+      <<: *common-env
+      DB_URL: jdbc:postgresql://postgres-team:5432/team_db
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+
+  # ── Player Service ──────────────────────────────────────────────────────────
+  player-service:
+    build:
+      context: ./player-service
+      dockerfile: Dockerfile
+    image: auction/player-service:1.0.0
+    container_name: player-service
+    networks: [auction-net]
+    ports:
+      - "8084:8084"
+    depends_on:
+      postgres-player:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+    environment:
+      <<: *common-env
+      DB_URL: jdbc:postgresql://postgres-player:5432/player_db
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+
+  # ── Auction Service ─────────────────────────────────────────────────────────
+  auction-service:
+    build:
+      context: ./auction-service
+      dockerfile: Dockerfile
+    image: auction/auction-service:1.0.0
+    container_name: auction-service
+    networks: [auction-net]
+    ports:
+      - "8085:8085"
+    depends_on:
+      postgres-auction:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+    environment:
+      <<: *common-env
+      DB_URL: jdbc:postgresql://postgres-auction:5432/auction_db
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres

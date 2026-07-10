@@ -1,0 +1,92 @@
+server:
+  port: ${PORT:8080}
+
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      discovery:
+        locator:
+          enabled: true
+          lower-case-service-id: true
+      routes:
+        # ── Auth Service ─────────────────────────────────────────────────────
+        - id: auth-service
+          uri: lb://auth-service
+          predicates:
+            - Path=/api/auth/**
+          filters:
+            - name: JwtAuthenticationFilter
+
+        # ── Tournament Service ───────────────────────────────────────────────
+        - id: tournament-service
+          uri: lb://tournament-service
+          predicates:
+            - Path=/api/tournaments/**
+          filters:
+            - name: JwtAuthenticationFilter
+
+        # ── Team Service ─────────────────────────────────────────────────────
+        - id: team-service
+          uri: lb://team-service
+          predicates:
+            - Path=/api/teams/**,/api/team-purse/**
+          filters:
+            - name: JwtAuthenticationFilter
+
+        # ── Player Service ───────────────────────────────────────────────────
+        - id: player-service
+          uri: lb://player-service
+          predicates:
+            - Path=/api/players/**
+          filters:
+            - name: JwtAuthenticationFilter
+
+        # ── Auction Service ──────────────────────────────────────────────────
+        - id: auction-service
+          uri: lb://auction-service
+          predicates:
+            - Path=/api/auction-players/**
+          filters:
+            - name: JwtAuthenticationFilter
+
+        # ── Actuator / Health (no auth) ───────────────────────────────────────
+        - id: actuator
+          uri: lb://auth-service
+          predicates:
+            - Path=/actuator/**
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://${EUREKA_USER:admin}:${EUREKA_PASSWORD:admin}@${EUREKA_HOST:localhost}:${EUREKA_PORT:8761}/eureka/
+    fetch-registry: true
+    register-with-eureka: true
+  instance:
+    prefer-ip-address: true
+
+app:
+  jwt:
+    secret: ${JWT_SECRET:YourSuperSecretKeyHereMustBeAtLeast256BitsLongForHmacSha256!!}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,gateway
+  endpoint:
+    health:
+      show-details: always
+  tracing:
+    sampling:
+      probability: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:1.0}
+  zipkin:
+    tracing:
+      endpoint: ${ZIPKIN_BASE_URL:http://localhost:9411}/api/v2/spans
+
+logging:
+  level:
+    org.springframework.cloud.gateway: INFO
+    com.auction.gateway: DEBUG
+

@@ -1,0 +1,15 @@
+# Maven/Java build output
+**/target/
+
+# Logs
+*.log
+logs/
+
+# IDE files
+.idea/
+*.iml
+
+# OS files
+.DS_Store
+Thumbs.db
+
